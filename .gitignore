@@ -1,0 +1,23 @@
+# Rust build outputs (also holds Charon's output, target/lean_proof_exampl.llbc)
+/target
+
+# Charon output written outside target/, e.g. by running `charon cargo`
+# without --dest-file
+*.llbc
+*.ullbc
+*.llbc.postcard
+
+# Charon and Aeneas binaries, installed by scripts/setup.sh
+/.tools/
+
+# Lake build outputs and dependencies (Mathlib, the Aeneas Lean library, ...)
+/proofs/.lake/
+
+# Claude Code: personal settings and worktrees
+/.claude/settings.local.json
+/.claude/worktrees/
+
+# Editor and OS files
+*.swp
+*~
+.DS_Store

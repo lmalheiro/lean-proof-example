@@ -1,0 +1,15 @@
+name = "lean_proof_exampl"
+defaultTargets = ["LeanProofExampl"]
+
+# The Aeneas Lean library: the `Result` monad, models of Rust's integers,
+# slices, etc., and the proof tactics (`step`, `scalar_tac`, ...).
+# Keep `rev` equal to AENEAS_TAG in scripts/setup.sh, so the library matches
+# the Aeneas binary that generated LeanProofExampl/Code/.
+[[require]]
+name = "aeneas"
+git = "https://github.com/AeneasVerif/aeneas"
+rev = "nightly-2026.12.02-c5d8af8"
+subDir = "backends/lean"
+
+[[lean_lib]]
+name = "LeanProofExampl"
