@@ -59,4 +59,62 @@ def binary_search
   let hi := Slice.len v
   binary_search_loop v x 0#usize hi
 
+/-- [lean_proof_exampl::bubble_sort]: loop 1:
+    Source: 'src/lib.rs', lines 55:12-59:13
+    Visibility: public -/
+@[rust_loop]
+def bubble_sort_loop0_loop0
+  (iter : core.ops.range.Range Std.Usize) (v : alloc.vec.Vec Std.U32) :
+  Result (alloc.vec.Vec Std.U32)
+  := do
+  let (o, iter1) ←
+    core.iter.range.IteratorRange.next core.iter.range.StepUsize iter
+  match o with
+  | none => ok v
+  | some i =>
+    let i1 ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.U32) v i
+    let i2 ← i + 1#usize
+    let i3 ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.U32) v i2
+    if i1 > i3
+    then
+      let (s, deref_mut_back) ← lift (alloc.vec.Vec.deref_mut v)
+      let s1 ← core.slice.Slice.swap s i i2
+      let v1 := deref_mut_back s1
+      bubble_sort_loop0_loop0 iter1 v1
+    else bubble_sort_loop0_loop0 iter1 v
+partial_fixpoint
+
+/-- [lean_proof_exampl::bubble_sort]: loop 0:
+    Source: 'src/lib.rs', lines 54:8-60:9
+    Visibility: public -/
+@[rust_loop]
+def bubble_sort_loop0
+  (iter : core.ops.range.Range Std.Usize) (v : alloc.vec.Vec Std.U32)
+  (n : Std.Usize) :
+  Result (alloc.vec.Vec Std.U32)
+  := do
+  let (o, iter1) ←
+    core.iter.range.IteratorRange.next core.iter.range.StepUsize iter
+  match o with
+  | none => ok v
+  | some _ =>
+    let i ← n - 1#usize
+    let v1 ← bubble_sort_loop0_loop0 { start := 0#usize, «end» := i } v
+    bubble_sort_loop0 iter1 v1 n
+partial_fixpoint
+
+/-- [lean_proof_exampl::bubble_sort]:
+    Source: 'src/lib.rs', lines 51:0-63:1
+    Visibility: public -/
+def bubble_sort
+  (v : alloc.vec.Vec Std.U32) : Result (alloc.vec.Vec Std.U32) := do
+  let n := alloc.vec.Vec.len v
+  if n >= 1#usize
+  then
+    let i ← n - 1#usize
+    bubble_sort_loop0 { start := 0#usize, «end» := i } v n
+  else ok v
+
 end lean_proof_exampl

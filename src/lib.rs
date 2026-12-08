@@ -48,6 +48,20 @@ pub fn binary_search(v: &[u32], x: u32) -> Option<usize> {
     None
 }
 
+pub fn bubble_sort(mut v: Vec<u32>) -> Vec<u32> {
+    let n = v.len();
+    if n >= 1 {
+        for _ in 0..n - 1 {
+            for i in 0..n - 1 {
+                if v[i] > v[i + 1] {
+                    v.swap(i, i + 1);
+                }
+            }
+        }
+    }
+    v
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -73,6 +87,16 @@ mod tests {
                     None => assert!(!v.contains(&x), "missed {x} in {v:?}"),
                 }
             }
+        }
+    }
+    #[test]
+    fn bubble_sort_sorts() {
+        let data = vec![9, 8, 7, 6, 5, 4, 3, 2, 1];
+        let sorted = [1, 2, 3, 4, 5, 6, 7, 8, 9];
+        let result = bubble_sort(data);
+        assert_eq!(result.len(), sorted.len(), "Length does not match.");
+        for i in 0..result.len() {
+            assert_eq!(sorted[i], result[i], "Item does not match: {i}");
         }
     }
 }
