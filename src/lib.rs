@@ -1,8 +1,8 @@
 //! A tiny library whose functions are formally verified in Lean 4.
 //!
-//! Charon translates this crate to LLBC, Aeneas translates the LLBC to a
-//! pure, monadic Lean model (`proofs/LeanProofExampl/Code/Funs.lean`), and
-//! the specifications are proved in `proofs/LeanProofExampl/Proofs.lean`.
+//! Charon translates this crate to LLBC, and Aeneas translates the LLBC to a
+//! Lean model (`proofs/LeanProofExampl/Code/Funs.lean`). The specifications
+//! are in `proofs/LeanProofExampl/Specs.lean`, the proofs in `Proofs.lean`.
 //!
 //! In the Lean model, every arithmetic overflow, out-of-bounds index and
 //! panic becomes an explicit failure, so each specification also proves
