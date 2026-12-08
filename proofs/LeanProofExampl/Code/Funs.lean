@@ -3,6 +3,7 @@
 module
 public import Aeneas
 public import LeanProofExampl.Code.Types
+public import LeanProofExampl.Code.FunsExternal
 @[expose] public section
 open Aeneas Aeneas.Std Result ControlFlow Error
 set_option linter.dupNamespace false
@@ -19,10 +20,42 @@ set_option maxHeartbeats 1000000
 /- You can set the `maxRecDepth` value with the `-max-recdepth` CLI option -/
 set_option maxRecDepth 2048
 
+/- You can remove the following line by using the CLI option `-all-computable`: -/
+noncomputable section
+
 namespace lean_proof_exampl
 
+/-- Trait implementation: [core::convert::{impl core::convert::AsRef<U> for &'_0 T}]
+    Source: '/rustc/library/core/src/convert/mod.rs', lines 714:0-716:24
+    Name pattern: [core::convert::AsRef<&'0 @T, @U>] -/
+@[reducible, rust_trait_impl "core::convert::AsRef<&'0 @T, @U>"]
+def Shared0T.Insts.CoreConvertAsRef {T : Type _} {U : Type _} (AsRefInst :
+  core.convert.AsRef T U) : core.convert.AsRef T U := {
+  as_ref := Shared0T.Insts.CoreConvertAsRef.as_ref AsRefInst
+}
+
+/-- Trait implementation: [core::num::{impl core::str::traits::FromStr<core::num::error::ParseIntError> for u32}]
+    Source: '/rustc/library/core/src/num/mod.rs', lines 1612:8-1612:38; this code is generated from a macro invocation at: '/rustc/library/core/src/num/mod.rs', lines 1881:0-1881:57
+    Name pattern: [core::str::traits::FromStr<u32, core::num::error::ParseIntError>] -/
+@[reducible, rust_trait_impl
+  "core::str::traits::FromStr<u32, core::num::error::ParseIntError>"]
+def U32.Insts.CoreStrTraitsFromStrParseIntError : core.str.traits.FromStr
+  Std.U32 core.num.error.ParseIntError := {
+  from_str := U32.Insts.CoreStrTraitsFromStrParseIntError.from_str
+}
+
+/-- Trait implementation: [std::path::{impl core::convert::AsRef<std::path::Path> for std::path::Path}]
+    Source: '/rustc/library/std/src/path.rs', lines 3871:0-3871:31
+    Name pattern: [core::convert::AsRef<std::path::Path, std::path::Path>] -/
+@[reducible, rust_trait_impl
+  "core::convert::AsRef<std::path::Path, std::path::Path>"]
+def std.path.Path.Insts.CoreConvertAsRefPath : core.convert.AsRef std.path.Path
+  std.path.Path := {
+  as_ref := std.path.Path.Insts.CoreConvertAsRefPath.as_ref
+}
+
 /-- [lean_proof_exampl::midpoint]:
-    Source: 'src/lib.rs', lines 20:0-22:1
+    Source: 'src/lib.rs', lines 22:0-24:1
     Visibility: public -/
 def midpoint (lo : Std.Usize) (hi : Std.Usize) : Result Std.Usize := do
   let i ← hi - lo
@@ -30,7 +63,7 @@ def midpoint (lo : Std.Usize) (hi : Std.Usize) : Result Std.Usize := do
   lo + i1
 
 /-- [lean_proof_exampl::binary_search]: loop 0:
-    Source: 'src/lib.rs', lines 37:4-49:1
+    Source: 'src/lib.rs', lines 39:4-51:1
     Visibility: public -/
 @[rust_loop]
 def binary_search_loop
@@ -52,7 +85,7 @@ def binary_search_loop
 partial_fixpoint
 
 /-- [lean_proof_exampl::binary_search]:
-    Source: 'src/lib.rs', lines 32:0-49:1
+    Source: 'src/lib.rs', lines 34:0-51:1
     Visibility: public -/
 def binary_search
   (v : Slice Std.U32) (x : Std.U32) : Result (Option Std.Usize) := do
@@ -60,7 +93,7 @@ def binary_search
   binary_search_loop v x 0#usize hi
 
 /-- [lean_proof_exampl::bubble_sort]: loop 1:
-    Source: 'src/lib.rs', lines 55:12-59:13
+    Source: 'src/lib.rs', lines 57:12-61:13
     Visibility: public -/
 @[rust_loop]
 def bubble_sort_loop0_loop0
@@ -87,7 +120,7 @@ def bubble_sort_loop0_loop0
 partial_fixpoint
 
 /-- [lean_proof_exampl::bubble_sort]: loop 0:
-    Source: 'src/lib.rs', lines 54:8-60:9
+    Source: 'src/lib.rs', lines 56:8-62:9
     Visibility: public -/
 @[rust_loop]
 def bubble_sort_loop0
@@ -106,7 +139,7 @@ def bubble_sort_loop0
 partial_fixpoint
 
 /-- [lean_proof_exampl::bubble_sort]:
-    Source: 'src/lib.rs', lines 51:0-63:1
+    Source: 'src/lib.rs', lines 53:0-65:1
     Visibility: public -/
 def bubble_sort
   (v : alloc.vec.Vec Std.U32) : Result (alloc.vec.Vec Std.U32) := do
@@ -116,5 +149,98 @@ def bubble_sort
     let i ← n - 1#usize
     bubble_sort_loop0 { start := 0#usize, «end» := i } v n
   else ok v
+
+/-- [lean_proof_exampl::open_and_sort::{impl core::ops::function::FnOnce<(core::num::error::ParseIntError,), lean_proof_exampl::SortFileError> for lean_proof_exampl::open_and_sort::{closure#1}<'_0>}::call_once]:
+    Source: 'src/lib.rs', lines 78:40-78:69 -/
+def
+  open_and_sort.closure_1.Insts.CoreOpsFunctionFnOnceTupleParseIntErrorSortFileError.call_once
+  (c : open_and_sort.closure_1) (tupled_args : core.num.error.ParseIntError) :
+  Result SortFileError
+  := do
+  ok SortFileError.ParseError
+
+/-- Trait implementation: [lean_proof_exampl::open_and_sort::{impl core::ops::function::FnOnce<(core::num::error::ParseIntError,), lean_proof_exampl::SortFileError> for lean_proof_exampl::open_and_sort::{closure#1}<'_0>}]
+    Source: 'src/lib.rs', lines 78:40-78:69 -/
+@[reducible]
+def
+  open_and_sort.closure_1.Insts.CoreOpsFunctionFnOnceTupleParseIntErrorSortFileError
+  : core.ops.function.FnOnce open_and_sort.closure_1
+  core.num.error.ParseIntError SortFileError := {
+  call_once :=
+    open_and_sort.closure_1.Insts.CoreOpsFunctionFnOnceTupleParseIntErrorSortFileError.call_once
+}
+
+/-- [lean_proof_exampl::open_and_sort::{impl core::ops::function::FnOnce<(core::io::error::Error,), lean_proof_exampl::SortFileError> for lean_proof_exampl::open_and_sort::{closure}<'_0>}::call_once]:
+    Source: 'src/lib.rs', lines 73:60-73:87 -/
+def
+  open_and_sort.closure.Insts.CoreOpsFunctionFnOnceTupleErrorSortFileError.call_once
+  (c : open_and_sort.closure) (tupled_args : core.io.error.Error) :
+  Result SortFileError
+  := do
+  ok SortFileError.FileOpen
+
+/-- Trait implementation: [lean_proof_exampl::open_and_sort::{impl core::ops::function::FnOnce<(core::io::error::Error,), lean_proof_exampl::SortFileError> for lean_proof_exampl::open_and_sort::{closure}<'_0>}]
+    Source: 'src/lib.rs', lines 73:60-73:87 -/
+@[reducible]
+def open_and_sort.closure.Insts.CoreOpsFunctionFnOnceTupleErrorSortFileError :
+  core.ops.function.FnOnce open_and_sort.closure core.io.error.Error
+  SortFileError := {
+  call_once :=
+    open_and_sort.closure.Insts.CoreOpsFunctionFnOnceTupleErrorSortFileError.call_once
+}
+
+/-- [lean_proof_exampl::open_and_sort]: loop 0:
+    Source: 'src/lib.rs', lines 77:4-81:1
+    Visibility: public -/
+@[rust_loop]
+def open_and_sort_loop
+  (iter : core.str.iter.SplitWhitespace) (v : alloc.vec.Vec Std.U32) :
+  Result (core.result.Result (alloc.vec.Vec Std.U32) SortFileError)
+  := do
+  let (o, iter1) ←
+    core.str.iter.SplitWhitespace.Insts.CoreIterTraitsIteratorIteratorSharedAStr.next
+      iter
+  match o with
+  | none => let v1 ← bubble_sort v
+            ok (core.result.Result.Ok v1)
+  | some s =>
+    let r ← core.str.Str.parse U32.Insts.CoreStrTraitsFromStrParseIntError s
+    let r1 ←
+      core.result.Result.map_err
+        open_and_sort.closure_1.Insts.CoreOpsFunctionFnOnceTupleParseIntErrorSortFileError
+        r ()
+    let cf ← core.result.Result.Insts.CoreOpsTry.branch r1
+    match cf with
+    | core.ops.control_flow.ControlFlow.Continue val =>
+      let v1 ← alloc.vec.Vec.push v val
+      open_and_sort_loop iter1 v1
+    | core.ops.control_flow.ControlFlow.Break residual =>
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+        (alloc.vec.Vec Std.U32) (core.convert.FromSame SortFileError) residual
+partial_fixpoint
+
+/-- [lean_proof_exampl::open_and_sort]:
+    Source: 'src/lib.rs', lines 72:0-81:1
+    Visibility: public -/
+def open_and_sort
+  (filename : std.path.Path) :
+  Result (core.result.Result (alloc.vec.Vec Std.U32) SortFileError)
+  := do
+  let r ←
+    std.fs.read_to_string (Shared0T.Insts.CoreConvertAsRef
+      std.path.Path.Insts.CoreConvertAsRefPath) filename
+  let r1 ←
+    core.result.Result.map_err
+      open_and_sort.closure.Insts.CoreOpsFunctionFnOnceTupleErrorSortFileError
+      r ()
+  let cf ← core.result.Result.Insts.CoreOpsTry.branch r1
+  match cf with
+  | core.ops.control_flow.ControlFlow.Continue val =>
+    let s ← alloc.string.String.Insts.CoreOpsDerefDerefStr.deref val
+    let iter ← core.str.Str.split_whitespace s
+    open_and_sort_loop iter (alloc.vec.Vec.new Std.U32)
+  | core.ops.control_flow.ControlFlow.Break residual =>
+    core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+      (alloc.vec.Vec Std.U32) (core.convert.FromSame SortFileError) residual
 
 end lean_proof_exampl

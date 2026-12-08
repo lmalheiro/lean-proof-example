@@ -45,4 +45,16 @@ def BubbleSortSpec : Prop :=
   ∀ (v : alloc.vec.Vec U32),
     bubble_sort v ⦃ r => r.val.Pairwise (· ≤ ·) ∧ r.val.Perm v.val ⦄
 
+/-- If `open_and_sort` returns `Ok v`, then `v` is sorted.
+
+This is weaker than the specifications above, which also state that the
+function does not panic. `open_and_sort` calls Rust library functions that
+Aeneas does not translate: it reads the file, splits it into words and parses
+each word. Lean knows nothing about these functions (see
+`Code/FunsExternal.lean`): not even that they do not panic and terminate, nor
+which numbers they find in the file. The statement holds whatever they do. -/
+def OpenAndSortSpec : Prop :=
+  ∀ (filename : std.path.Path) (v : alloc.vec.Vec U32),
+    open_and_sort filename = ok (.Ok v) → v.val.Pairwise (· ≤ ·)
+
 end lean_proof_exampl

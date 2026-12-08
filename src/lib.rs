@@ -8,6 +8,8 @@
 //! panic becomes an explicit failure, so each specification also proves
 //! that the function cannot panic.
 
+use std::path::Path;
+
 /// Returns the midpoint `(lo + hi) / 2` (rounded down) of `lo` and `hi`,
 /// where `lo <= hi`.
 ///
@@ -62,6 +64,22 @@ pub fn bubble_sort(mut v: Vec<u32>) -> Vec<u32> {
     v
 }
 
+pub enum SortFileError {
+    FileOpen,
+    ParseError,
+}
+
+pub fn open_and_sort(filename: &Path) -> Result<Vec<u32>, SortFileError> {
+    let content = std::fs::read_to_string(filename).map_err(|_| SortFileError::FileOpen)?;
+    // A loop rather than `.map(..).collect()`: the Lean library of Aeneas
+    // does not model the `map` and `collect` methods of iterators yet.
+    let mut v = Vec::new();
+    for s in content.split_whitespace() {
+        v.push(s.parse::<u32>().map_err(|_| SortFileError::ParseError)?);
+    }
+    Ok(bubble_sort(v))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -97,6 +115,80 @@ mod tests {
         assert_eq!(result.len(), sorted.len(), "Length does not match.");
         for i in 0..result.len() {
             assert_eq!(sorted[i], result[i], "Item does not match: {i}");
+        }
+    }
+
+    /// Writes `content` to a temporary file and runs `open_and_sort` on it.
+    /// Tests run in parallel, so each one must pass its own `name`.
+    fn open_and_sort_str(name: &str, content: &str) -> Result<Vec<u32>, SortFileError> {
+        let path = std::env::temp_dir().join(format!(
+            "lean-proof-exampl-{}-{name}.txt",
+            std::process::id()
+        ));
+        std::fs::write(&path, content).unwrap();
+        let result = open_and_sort(&path);
+        std::fs::remove_file(&path).unwrap();
+        result
+    }
+
+    /// Checks that `open_and_sort` returns `expected` for a file with `content`.
+    fn assert_sorts_to(name: &str, content: &str, expected: &[u32]) {
+        match open_and_sort_str(name, content) {
+            Ok(v) => assert_eq!(v, expected, "content: {content:?}"),
+            Err(SortFileError::ParseError) => {
+                panic!("content: {content:?}: unexpected parse error")
+            }
+            Err(SortFileError::FileOpen) => panic!("content: {content:?}"),
+        }
+    }
+
+    #[test]
+    fn open_and_sort_sorts_the_numbers_in_a_file() {
+        assert_sorts_to("sorts", "5 3 9 1 3", &[1, 3, 3, 5, 9]);
+        assert_sorts_to("sorts", "42", &[42]);
+        assert_sorts_to("sorts", "4294967295 0", &[0, u32::MAX]);
+    }
+
+    #[test]
+    fn open_and_sort_accepts_any_whitespace_between_numbers() {
+        // A trailing newline, blank lines, runs of spaces, tabs and CRLF line
+        // endings are all common in text files.
+        for content in [
+            "5 3 9 1\n",
+            "5  3\n\n9\t1",
+            "5\r\n3\r\n9\r\n1\r\n",
+            " 5 3 9 1",
+        ] {
+            assert_sorts_to("whitespace", content, &[1, 3, 5, 9]);
+        }
+        // A file with no numbers sorts to an empty vector.
+        for content in ["", "\n", "  \n\t"] {
+            assert_sorts_to("whitespace", content, &[]);
+        }
+    }
+
+    #[test]
+    fn open_and_sort_reports_what_is_not_a_u32() {
+        // The last one is `u32::MAX + 1`.
+        for content in ["1 two 3", "1 -2 3", "1 2.5", "4294967296 1"] {
+            match open_and_sort_str("parse", content) {
+                Err(SortFileError::ParseError) => {}
+                Ok(v) => panic!("content: {content:?}: expected a parse error, got {v:?}"),
+                Err(SortFileError::FileOpen) => panic!("content: {content:?}: cannot open"),
+            }
+        }
+    }
+
+    #[test]
+    fn open_and_sort_reports_a_missing_file() {
+        let path = std::env::temp_dir().join(format!(
+            "lean-proof-exampl-{}-missing.txt",
+            std::process::id()
+        ));
+        match open_and_sort(&path) {
+            Err(SortFileError::FileOpen) => {}
+            Ok(v) => panic!("expected an error, got {v:?}"),
+            Err(SortFileError::ParseError) => panic!("unexpected parse error"),
         }
     }
 }

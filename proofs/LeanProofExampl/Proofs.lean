@@ -4,9 +4,10 @@ import LeanProofExampl.Specs
 # Proofs of the specifications of `src/lib.rs`
 
 The specifications are stated in `Specs.lean`; this file proves them, as
-`midpoint_spec : MidpointSpec`, `binary_search_spec : BinarySearchSpec` and
-`bubble_sort_spec : BubbleSortSpec`. The other theorems are lemmas for these
-proofs, mainly the specifications of the loops.
+`midpoint_spec : MidpointSpec`, `binary_search_spec : BinarySearchSpec`,
+`bubble_sort_spec : BubbleSortSpec` and `open_and_sort_spec : OpenAndSortSpec`.
+The other theorems are lemmas for these proofs, mainly the specifications of
+the loops.
 
 The `step` tactic does most of the work. On a call to a function `f`, it
 applies the `@[step]` specification of `f`, proves its preconditions when it
@@ -347,5 +348,164 @@ theorem bubble_sort_spec : BubbleSortSpec := by
     simp only [WP.spec_ok]
     have : v.val = [] := List.eq_nil_of_length_eq_zero (by scalar_tac)
     simp [this]
+
+/-! ## `open_and_sort`
+
+`open_and_sort` calls Rust library functions that Aeneas does not translate,
+declared `opaque` in `Code/FunsExternal.lean`. As far as Lean knows, each of
+them may fail or diverge. So `open_and_sort` cannot be proved not to panic, and
+its loop cannot be proved to terminate: `spec` (`⦃ ⦄`) does not apply. Nor does
+`dspec` (`⦃ ⦄div`), Aeneas's partial correctness, which allows divergence but
+not failure.
+
+`Returns m p` below allows both: if `m` returns a value `x`, then `p x`. Like
+`dspec`, it is defined with Aeneas's `DWLP`, but for `failAllowed`, a semantics
+of Rust effects in which a failure satisfies every postcondition. The loop is
+then proved by fixpoint induction, which needs no termination argument. -/
+
+section OpenAndSort
+
+open Aeneas.Data.Coinductive Lean.Order
+
+/-- The semantics of Rust effects in which a failure satisfies every
+postcondition. (In Aeneas's `effectWP`, used by `spec` and `dspec`, it
+satisfies none.) -/
+@[reducible]
+def failAllowed : EffectWP RustEffect where
+  State := Unit
+  wp _ _ _ := True
+
+instance : EffectWP.Monotonic failAllowed where
+  wp_monotonic := by intros; trivial
+
+instance : EffectWP.Conjunctive failAllowed where
+  wp_conj := by intros; trivial
+
+unseal Result in
+/-- If `m` returns a value `x`, then `p x`. `m` may also fail or diverge. -/
+def Returns {α : Type} (m : Result α) (p : α → Prop) : Prop :=
+  DWLP failAllowed m (fun x _ => p x) ()
+
+unseal Result in
+theorem Returns.ok_iff {α : Type} {x : α} {p : α → Prop} :
+    Returns (ok x) p ↔ p x := by
+  unfold Returns
+  exact DWLP.ret_iff
+
+theorem Returns.of_eq_ok {α : Type} {m : Result α} {p : α → Prop}
+    (h : Returns m p) {x : α} (hx : m = ok x) : p x := by
+  subst hx
+  exact Returns.ok_iff.mp h
+
+unseal Result in
+theorem Returns.bind {α β : Type} {m : Result α} {k : α → Result β}
+    {p : α → Prop} {q : β → Prop}
+    (hm : Returns m p) (hk : ∀ x, p x → Returns (k x) q) :
+    Returns (Std.bind m k) q :=
+  DWLP.bind hm fun x _ hx => hk x hx
+
+unseal Result in
+/-- Every computation returns something: this is how the opaque calls are
+stepped over. -/
+theorem Returns.any {α : Type} (m : Result α) : Returns m (fun _ => True) := by
+  unfold Returns
+  refine DWLP.coinduction (fun _ _ => True) ?_ trivial
+  intro t _ _
+  cases t using ITree.cases with
+  | ret v => simp [FunctionalWP.ret]
+  | div => simp [FunctionalWP.div]
+  | vis e k => simp [FunctionalWP.vis]
+
+unseal Result in
+/-- A total correctness specification implies `Returns`. -/
+theorem Returns.of_spec {α : Type} {m : Result α} {p : α → Prop}
+    (h : WP.spec m p) : Returns m p :=
+  DWP.induction (P := fun m _ => DWLP failAllowed m (fun x _ => p x) ())
+    (fun _ _ hp => DWLP.ret_iff.mpr hp) (fun _ _ _ _ => DWLP.vis trivial) h
+
+unseal Result in
+/-- `Returns` is admissible, for a function of two arguments such as
+`open_and_sort_loop`: fixpoint induction needs this. -/
+theorem Returns.admissible {α β γ : Type} (p : γ → Prop) :
+    Lean.Order.admissible
+      (fun f : α → β → Result γ => ∀ a b, Returns (f a b) p) := by
+  apply admissible_pi_apply (β := fun _ => β → Result γ)
+    (fun (_ : α) (g : β → Result γ) => ∀ b, Returns (g b) p)
+  intro a
+  apply admissible_pi_apply (β := fun _ => Result γ)
+    (fun (_ : β) (m : Result γ) => Returns m p)
+  intro b
+  exact DWLP.admissible failAllowed _ ()
+
+/-- The `?` operator on an error returns an error, never `Ok`. -/
+theorem Returns.from_residual {T E : Type} (residual : core.result.Result Never E)
+    (P : T → Prop) :
+    Returns
+      (core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual T
+        (core.convert.FromSame E) residual)
+      (fun r => ∀ w, r = .Ok w → P w) := by
+  cases residual with
+  | Ok x => cases x
+  | Err e =>
+    simp only [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+      bind_tc_ok, Returns.ok_iff]
+    intro w h
+    cases h
+
+/-- The `for` loop of `open_and_sort`: if it returns `Ok w`, then `w` is
+sorted, as it is the result of `bubble_sort`. The proof is by fixpoint
+induction: it may assume this for the recursive call, with no termination
+argument. -/
+theorem open_and_sort_loop_returns (iter : core.str.iter.SplitWhitespace)
+    (v : alloc.vec.Vec U32) :
+    Returns (open_and_sort_loop iter v)
+      (fun r => ∀ w, r = .Ok w → w.val.Pairwise (· ≤ ·)) := by
+  revert iter v
+  apply open_and_sort_loop.fixpoint_induct
+    (motive := fun f => ∀ iter v, Returns (f iter v) _)
+  · exact Returns.admissible _
+  · intro f ih iter v
+    -- `next`, which is opaque.
+    apply Returns.bind (Returns.any _)
+    rintro ⟨o, iter1⟩ -
+    cases o with
+    | none =>
+      -- The end of the loop: return `Ok (bubble_sort v)`.
+      apply Returns.bind (Returns.of_spec (bubble_sort_spec v))
+      rintro w ⟨hw, -⟩
+      rw [Returns.ok_iff]
+      rintro w' ⟨⟩
+      exact hw
+    | some s =>
+      -- `s.parse::<u32>().map_err(..)?`, where `parse` is opaque.
+      apply Returns.bind (Returns.any _); intro r _
+      apply Returns.bind (Returns.any _); intro r1 _
+      apply Returns.bind (Returns.any _); intro cf _
+      cases cf with
+      | Continue val =>
+        -- `v.push(val)`, then the next iteration.
+        apply Returns.bind (Returns.any _); intro v1 _
+        exact ih iter1 v1
+      | Break residual => exact Returns.from_residual residual _
+
+theorem open_and_sort_spec : OpenAndSortSpec := by
+  intro filename v h
+  have : Returns (open_and_sort filename)
+      (fun r => ∀ w, r = .Ok w → w.val.Pairwise (· ≤ ·)) := by
+    unfold open_and_sort
+    -- `std::fs::read_to_string(filename).map_err(..)?`
+    apply Returns.bind (Returns.any _); intro r _
+    apply Returns.bind (Returns.any _); intro r1 _
+    apply Returns.bind (Returns.any _); intro cf _
+    cases cf with
+    | Continue val =>
+      -- `content.split_whitespace()`, then the loop.
+      apply Returns.bind (Returns.any _); intro s _
+      apply Returns.bind (Returns.any _); intro iter _
+      exact open_and_sort_loop_returns iter _
+    | Break residual => exact Returns.from_residual residual _
+  exact this.of_eq_ok h v rfl
+
+end OpenAndSort
 
 end lean_proof_exampl

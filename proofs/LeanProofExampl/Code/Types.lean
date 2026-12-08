@@ -2,6 +2,7 @@
 -- [lean_proof_exampl]: type definitions
 module
 public import Aeneas
+public import LeanProofExampl.Code.TypesExternal
 @[expose] public section
 open Aeneas Aeneas.Std Result ControlFlow Error
 set_option linter.dupNamespace false
@@ -19,5 +20,31 @@ set_option maxHeartbeats 1000000
 set_option maxRecDepth 2048
 
 namespace lean_proof_exampl
+
+/-- Trait declaration: [core::str::traits::FromStr]
+    Source: '/rustc/library/core/src/str/traits.rs', lines 870:0-870:30
+    Name pattern: [core::str::traits::FromStr]
+    Visibility: public -/
+@[rust_trait "core::str::traits::FromStr"]
+structure core.str.traits.FromStr (Self : Type _) (Self_Err : Type _) where
+  from_str : Str → Result (core.result.Result Self Self_Err)
+
+/-- [lean_proof_exampl::SortFileError]
+    Source: 'src/lib.rs', lines 67:0-70:1
+    Visibility: public -/
+@[discriminant isize]
+inductive SortFileError where
+| FileOpen : SortFileError
+| ParseError : SortFileError
+
+/-- [lean_proof_exampl::open_and_sort::{closure#1}]
+    Source: 'src/lib.rs', lines 78:40-78:69 -/
+@[reducible]
+def open_and_sort.closure_1 := Unit
+
+/-- [lean_proof_exampl::open_and_sort::{closure}]
+    Source: 'src/lib.rs', lines 73:60-73:87 -/
+@[reducible]
+def open_and_sort.closure := Unit
 
 end lean_proof_exampl
