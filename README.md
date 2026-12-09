@@ -16,7 +16,7 @@ proves it.
 | `midpoint(lo, hi)` | `lo <= hi` | It does not overflow, and it returns exactly `(lo + hi) / 2`. |
 | `binary_search(v, x)` | `v` is sorted | It terminates without panicking. It returns `Some(i)` with `v[i] == x` if `x` occurs in `v`, and `None` otherwise. |
 | `bubble_sort(v)` | nothing | It terminates without panicking, and it returns the elements of `v` sorted in non-decreasing order. |
-| `open_and_sort(path)` | nothing | If it returns `Ok(v)`, `v` is sorted. Unlike the others, this says nothing about panics or termination: see below. |
+| `open_and_sort(path)` | the model of the Rust library, see below | It terminates without panicking. It returns `Err(FileOpen)` if the file cannot be read, `Err(ParseError)` if a word of the file is not a `u32`, and otherwise `Ok(v)`, where `v` holds the numbers of the file, sorted. |
 
 The specifications, as stated in
 [`Specs.lean`](proofs/LeanProofExampl/Specs.lean):
@@ -38,8 +38,14 @@ def BubbleSortSpec : Prop :=
     bubble_sort v ⦃ r => r.val.Pairwise (· ≤ ·) ∧ r.val.Perm v.val ⦄
 
 def OpenAndSortSpec : Prop :=
-  ∀ (filename : std.path.Path) (v : alloc.vec.Vec U32),
-    open_and_sort filename = ok (.Ok v) → v.val.Pairwise (· ≤ ·)
+  ∀ (filename : std.path.Path),
+    open_and_sort filename ⦃ r =>
+      match Model.readToString filename with
+      | .Err _ => r = .Err .FileOpen
+      | .Ok content =>
+        match (Model.splitWhitespace (Model.deref content)).val.mapM Model.parseU32 with
+        | .error _ => r = .Err .ParseError
+        | .ok ns => ∃ v, r = .Ok v ∧ v.val.Pairwise (· ≤ ·) ∧ v.val.Perm ns ⦄
 ```
 
 `f args ⦃ r => P r ⦄` means that `f args` terminates without failing, and
@@ -54,19 +60,38 @@ to know what is guaranteed. `Proofs.lean` proves the specifications as
 `bubble_sort_spec : BubbleSortSpec` and `open_and_sort_spec : OpenAndSortSpec`,
 and Lean rejects the build if any of them is missing or wrong.
 
-### Why `open_and_sort` has a weaker specification
+### The model of the Rust library
 
 `open_and_sort` calls Rust library functions that Aeneas does not translate:
-`std::fs::read_to_string`, `str::split_whitespace` and its iterator, and
-`str::parse`. In
-[`Code/FunsExternal.lean`](proofs/LeanProofExampl/Code/FunsExternal.lean) they
-are declared `opaque`, so Lean knows nothing about them: not which numbers they
-find in the file, nor even that they do not panic and terminate. The proof
-cannot rule out a panic or an endless loop, so it states partial correctness:
-if the function returns `Ok(v)`, then `v` is sorted, whatever those library
-functions do. To prove more, such as "`v` holds the numbers in the file", one
-would write Lean models of these functions and prove the specification from
-them.
+`std::fs::read_to_string`, the conversion of a `String` to `str`,
+`str::split_whitespace` and its iterator, and `str::parse::<u32>`. Aeneas
+declares them as axioms in `Code/FunsExternal_Template.lean`.
+[`Code/FunsExternal.lean`](proofs/LeanProofExampl/Code/FunsExternal.lean)
+defines them instead, with the same names and types. The definitions do not
+fail, and their results come from `opaque` functions named after the Rust
+functions: Lean knows nothing about these except their types.
+
+- `Model.readToString path` is what `std::fs::read_to_string(path)` returns:
+  the contents of the file at `path`, or an error. It is the file system.
+- `Model.deref s` is the `str` that the `String` `s` dereferences to. Rust
+  calls `deref` implicitly in `content.split_whitespace()`, and Aeneas makes
+  the call explicit.
+- `(Model.splitWhitespace s).val` is the list of the words that
+  `s.split_whitespace()` returns, in order. The model represents the iterator
+  by the list of the words that it has not returned yet, so the loop ends. The
+  type of `Model.splitWhitespace` also says that there are at most as many
+  words as bytes, as a word is never empty: the proof needs it to show that
+  the `Vec` of numbers cannot overflow.
+- `Model.parseU32 w` is what `w.parse::<u32>()` returns: the value of `w` as a
+  `u32`, or the `ParseIntError` that says why it is not one. It is an
+  `Except`, Lean's equivalent of Rust's `Result`.
+
+So `OpenAndSortSpec` holds whatever these functions compute. It does not say
+which numbers a file holds: that is up to Rust's `split_whitespace` and
+`parse`. The model is trusted, like Aeneas's translation: Lean does not check
+that these Rust functions do not panic, or that there are at most as many
+words as bytes. But the model cannot be contradictory: unlike an axiom, an
+`opaque` declaration needs a value of its type, which Lean checks.
 
 The loop is written as a `for` loop rather than `.map(..).collect()`, because
 Aeneas's Lean library does not model the `map` and `collect` methods of
@@ -107,8 +132,8 @@ Aeneas declares the library functions it does not translate in
 `Code/TypesExternal_Template.lean`), as axioms. `make extract` regenerates
 these templates, which are not committed. The model imports
 `Code/FunsExternal.lean` and `Code/TypesExternal.lean` instead, which are
-written by hand from the templates. Here they declare the same functions as
-`opaque`, which, unlike an axiom, cannot introduce a contradiction.
+written by hand from the templates: they replace the axioms with definitions
+and `opaque` declarations (see "The model of the Rust library" above).
 
 ## Try to break it
 
@@ -139,7 +164,7 @@ and macOS (Apple silicon).
 | --- | --- |
 | `make verify` | Checks the proofs. It needs only Lean. The first run downloads the Aeneas Lean library and the Mathlib cache, about 8 GB in `proofs/.lake/`. |
 | `make setup` | Downloads the pinned Aeneas release, which includes a matching Charon, into `.tools/` and checks its SHA-256. Also installs the Rust nightly that Charon needs. |
-| `make extract` | Regenerates the Lean model from `src/lib.rs`. Run it after changing the Rust code, then run `make verify`. If the Rust code calls new library functions, also copy their declarations from the `*External_Template.lean` files to the `*External.lean` files. |
+| `make extract` | Regenerates the Lean model from `src/lib.rs`. Run it after changing the Rust code, then run `make verify`. If the Rust code calls new library functions, also add models of them to the `*External.lean` files, from their declarations in the `*External_Template.lean` files. |
 | `make test` | Runs the Rust tests. |
 | `make` | Runs `test`, `extract` and `verify`. |
 
@@ -152,8 +177,8 @@ Charon nor Aeneas.
 src/lib.rs                      the verified Rust code, with tests
 src/main.rs                     a small demo program
 proofs/LeanProofExampl/Code/    the Lean model, generated by Aeneas (do not edit),
-                                except *External.lean: the library functions
-                                it uses, written from *External_Template.lean
+                                except *External.lean: the model of the Rust
+                                library functions it uses, written by hand
 proofs/LeanProofExampl/Specs.lean    the specifications, without proofs
 proofs/LeanProofExampl/Proofs.lean   the proofs
 proofs/lakefile.toml            the Lean project; pins the Aeneas Lean library

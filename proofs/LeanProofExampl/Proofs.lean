@@ -351,161 +351,107 @@ theorem bubble_sort_spec : BubbleSortSpec := by
 
 /-! ## `open_and_sort`
 
-`open_and_sort` calls Rust library functions that Aeneas does not translate,
-declared `opaque` in `Code/FunsExternal.lean`. As far as Lean knows, each of
-them may fail or diverge. So `open_and_sort` cannot be proved not to panic, and
-its loop cannot be proved to terminate: `spec` (`⦃ ⦄`) does not apply. Nor does
-`dspec` (`⦃ ⦄div`), Aeneas's partial correctness, which allows divergence but
-not failure.
+`open_and_sort` calls Rust library functions that Aeneas does not translate.
+`Code/FunsExternal.lean` models them, and `step` cannot see through these
+models: the proofs unfold them.
 
-`Returns m p` below allows both: if `m` returns a value `x`, then `p x`. Like
-`dspec`, it is defined with Aeneas's `DWLP`, but for `failAllowed`, a semantics
-of Rust effects in which a failure satisfies every postcondition. The loop is
-then proved by fixpoint induction, which needs no termination argument. -/
+The specifications parse the words with `List.mapM` in the monad `Except`,
+which stops at the first error. Lean has no `simp` lemmas to compute in
+`Except`: here they are. -/
 
-section OpenAndSort
+@[local simp] theorem except_pure {ε α : Type _} (a : α) :
+    (pure a : Except ε α) = .ok a := rfl
 
-open Aeneas.Data.Coinductive Lean.Order
+@[local simp] theorem except_ok_bind {ε α β : Type _} (a : α) (f : α → Except ε β) :
+    (Except.ok a >>= f) = f a := rfl
 
-/-- The semantics of Rust effects in which a failure satisfies every
-postcondition. (In Aeneas's `effectWP`, used by `spec` and `dspec`, it
-satisfies none.) -/
-@[reducible]
-def failAllowed : EffectWP RustEffect where
-  State := Unit
-  wp _ _ _ := True
+@[local simp] theorem except_error_bind {ε α β : Type _} (e : ε) (f : α → Except ε β) :
+    (Except.error e >>= f) = .error e := rfl
 
-instance : EffectWP.Monotonic failAllowed where
-  wp_monotonic := by intros; trivial
+/-- The `for` loop of `open_and_sort`, where `ws` are the words not parsed yet
+and `v` the numbers parsed so far. Its invariant: `v` has room for the numbers
+of all the words (`hlen`).
 
-instance : EffectWP.Conjunctive failAllowed where
-  wp_conj := by intros; trivial
+It parses the words until one is not a `u32`. If they all are, it returns the
+numbers parsed, sorted. The proof is by well-founded recursion on the number
+of words left. -/
+theorem open_and_sort_loop_spec (ws : List Str) (v : alloc.vec.Vec U32)
+    (hlen : v.length + ws.length ≤ Usize.max) :
+    open_and_sort_loop ws v ⦃ r =>
+      match ws.mapM Model.parseU32 with
+      | .error _ => r = .Err .ParseError
+      | .ok ns => ∃ w, r = .Ok w ∧ w.val.Pairwise (· ≤ ·) ∧ w.val.Perm (v.val ++ ns) ⦄ := by
+  unfold open_and_sort_loop
+  cases ws with
+  | nil =>
+    simp only [core.str.iter.SplitWhitespace.Insts.CoreIterTraitsIteratorIteratorSharedAStr.next,
+      bind_ok]
+    step with bubble_sort_spec v as ⟨ w, hw, hperm ⟩
+    simp only [List.mapM_nil]
+    exact ⟨w, rfl, hw, by simpa using hperm⟩
+  | cons w ws =>
+    simp only [core.str.iter.SplitWhitespace.Insts.CoreIterTraitsIteratorIteratorSharedAStr.next,
+      bind_ok, core.str.Str.parse, U32.Insts.CoreStrTraitsFromStrParseIntError.from_str,
+      uncurry_apply_pair]
+    cases hp : Model.parseU32 w with
+    | error e =>
+      -- `w` is not a `u32`: `?` returns `Err(ParseError)`.
+      simp only [core.result.Result.map_err,
+        open_and_sort.closure_1.Insts.CoreOpsFunctionFnOnceTupleParseIntErrorSortFileError.call_once,
+        core.result.Result.Insts.CoreOpsTry.branch,
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual]
+      simp [List.mapM_cons, hp]
+    | ok n =>
+      -- `w` is the `u32` `n`: push it, then parse the other words.
+      simp only [core.result.Result.map_err, bind_ok, core.result.Result.Insts.CoreOpsTry.branch]
+      have hvlen : v.val.length < Usize.max := by simp at hlen; scalar_tac
+      step as ⟨ v1, hv1 ⟩
+      step with open_and_sort_loop_spec ws v1 as ⟨ r, hr ⟩
+      case hlen =>
+        have := congrArg List.length hv1
+        simp only [List.length_append, List.length_cons, List.length_nil] at this hlen
+        scalar_tac
+      -- The numbers of `w :: ws` are `n` followed by those of `ws`.
+      cases hws : ws.mapM Model.parseU32 with
+      | error e =>
+        simp only [hws] at hr
+        simp [List.mapM_cons, hp, hws, hr]
+      | ok ns =>
+        simp only [hws] at hr
+        obtain ⟨u, hu, hsorted, hperm⟩ := hr
+        simp only [List.mapM_cons, hp, hws, except_ok_bind, except_pure]
+        refine ⟨u, hu, hsorted, ?_⟩
+        rw [hv1] at hperm
+        simpa using hperm
+termination_by ws.length
 
-unseal Result in
-/-- If `m` returns a value `x`, then `p x`. `m` may also fail or diverge. -/
-def Returns {α : Type} (m : Result α) (p : α → Prop) : Prop :=
-  DWLP failAllowed m (fun x _ => p x) ()
-
-unseal Result in
-theorem Returns.ok_iff {α : Type} {x : α} {p : α → Prop} :
-    Returns (ok x) p ↔ p x := by
-  unfold Returns
-  exact DWLP.ret_iff
-
-theorem Returns.of_eq_ok {α : Type} {m : Result α} {p : α → Prop}
-    (h : Returns m p) {x : α} (hx : m = ok x) : p x := by
-  subst hx
-  exact Returns.ok_iff.mp h
-
-unseal Result in
-theorem Returns.bind {α β : Type} {m : Result α} {k : α → Result β}
-    {p : α → Prop} {q : β → Prop}
-    (hm : Returns m p) (hk : ∀ x, p x → Returns (k x) q) :
-    Returns (Std.bind m k) q :=
-  DWLP.bind hm fun x _ hx => hk x hx
-
-unseal Result in
-/-- Every computation returns something: this is how the opaque calls are
-stepped over. -/
-theorem Returns.any {α : Type} (m : Result α) : Returns m (fun _ => True) := by
-  unfold Returns
-  refine DWLP.coinduction (fun _ _ => True) ?_ trivial
-  intro t _ _
-  cases t using ITree.cases with
-  | ret v => simp [FunctionalWP.ret]
-  | div => simp [FunctionalWP.div]
-  | vis e k => simp [FunctionalWP.vis]
-
-unseal Result in
-/-- A total correctness specification implies `Returns`. -/
-theorem Returns.of_spec {α : Type} {m : Result α} {p : α → Prop}
-    (h : WP.spec m p) : Returns m p :=
-  DWP.induction (P := fun m _ => DWLP failAllowed m (fun x _ => p x) ())
-    (fun _ _ hp => DWLP.ret_iff.mpr hp) (fun _ _ _ _ => DWLP.vis trivial) h
-
-unseal Result in
-/-- `Returns` is admissible, for a function of two arguments such as
-`open_and_sort_loop`: fixpoint induction needs this. -/
-theorem Returns.admissible {α β γ : Type} (p : γ → Prop) :
-    Lean.Order.admissible
-      (fun f : α → β → Result γ => ∀ a b, Returns (f a b) p) := by
-  apply admissible_pi_apply (β := fun _ => β → Result γ)
-    (fun (_ : α) (g : β → Result γ) => ∀ b, Returns (g b) p)
-  intro a
-  apply admissible_pi_apply (β := fun _ => Result γ)
-    (fun (_ : β) (m : Result γ) => Returns m p)
-  intro b
-  exact DWLP.admissible failAllowed _ ()
-
-/-- The `?` operator on an error returns an error, never `Ok`. -/
-theorem Returns.from_residual {T E : Type} (residual : core.result.Result Never E)
-    (P : T → Prop) :
-    Returns
-      (core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual T
-        (core.convert.FromSame E) residual)
-      (fun r => ∀ w, r = .Ok w → P w) := by
-  cases residual with
-  | Ok x => cases x
-  | Err e =>
-    simp only [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
-      bind_tc_ok, Returns.ok_iff]
-    intro w h
-    cases h
-
-/-- The `for` loop of `open_and_sort`: if it returns `Ok w`, then `w` is
-sorted, as it is the result of `bubble_sort`. The proof is by fixpoint
-induction: it may assume this for the recursive call, with no termination
-argument. -/
-theorem open_and_sort_loop_returns (iter : core.str.iter.SplitWhitespace)
-    (v : alloc.vec.Vec U32) :
-    Returns (open_and_sort_loop iter v)
-      (fun r => ∀ w, r = .Ok w → w.val.Pairwise (· ≤ ·)) := by
-  revert iter v
-  apply open_and_sort_loop.fixpoint_induct
-    (motive := fun f => ∀ iter v, Returns (f iter v) _)
-  · exact Returns.admissible _
-  · intro f ih iter v
-    -- `next`, which is opaque.
-    apply Returns.bind (Returns.any _)
-    rintro ⟨o, iter1⟩ -
-    cases o with
-    | none =>
-      -- The end of the loop: return `Ok (bubble_sort v)`.
-      apply Returns.bind (Returns.of_spec (bubble_sort_spec v))
-      rintro w ⟨hw, -⟩
-      rw [Returns.ok_iff]
-      rintro w' ⟨⟩
-      exact hw
-    | some s =>
-      -- `s.parse::<u32>().map_err(..)?`, where `parse` is opaque.
-      apply Returns.bind (Returns.any _); intro r _
-      apply Returns.bind (Returns.any _); intro r1 _
-      apply Returns.bind (Returns.any _); intro cf _
-      cases cf with
-      | Continue val =>
-        -- `v.push(val)`, then the next iteration.
-        apply Returns.bind (Returns.any _); intro v1 _
-        exact ih iter1 v1
-      | Break residual => exact Returns.from_residual residual _
-
+/-- A `str` has at most as many words as bytes, and its bytes fit in memory:
+so the loop's invariant holds at the start. -/
 theorem open_and_sort_spec : OpenAndSortSpec := by
-  intro filename v h
-  have : Returns (open_and_sort filename)
-      (fun r => ∀ w, r = .Ok w → w.val.Pairwise (· ≤ ·)) := by
-    unfold open_and_sort
-    -- `std::fs::read_to_string(filename).map_err(..)?`
-    apply Returns.bind (Returns.any _); intro r _
-    apply Returns.bind (Returns.any _); intro r1 _
-    apply Returns.bind (Returns.any _); intro cf _
-    cases cf with
-    | Continue val =>
-      -- `content.split_whitespace()`, then the loop.
-      apply Returns.bind (Returns.any _); intro s _
-      apply Returns.bind (Returns.any _); intro iter _
-      exact open_and_sort_loop_returns iter _
-    | Break residual => exact Returns.from_residual residual _
-  exact this.of_eq_ok h v rfl
-
-end OpenAndSort
+  intro filename
+  unfold open_and_sort
+  simp only [std.fs.read_to_string, Shared0T.Insts.CoreConvertAsRef.as_ref,
+    std.path.Path.Insts.CoreConvertAsRefPath.as_ref, bind_ok]
+  cases hc : Model.readToString filename with
+  | Err e =>
+    -- The file cannot be read: `?` returns `Err(FileOpen)`.
+    simp only [core.result.Result.map_err, bind_ok, bind_tc_ok,
+      open_and_sort.closure.Insts.CoreOpsFunctionFnOnceTupleErrorSortFileError.call_once,
+      core.result.Result.Insts.CoreOpsTry.branch,
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+      core.convert.FromSame.from, WP.spec_ok]
+  | Ok content =>
+    -- The file contains `content`: parse its words.
+    simp only [core.result.Result.map_err, bind_ok, core.result.Result.Insts.CoreOpsTry.branch,
+      alloc.string.String.Insts.CoreOpsDerefDerefStr.deref, core.str.Str.split_whitespace]
+    -- There are at most as many words as bytes: `step` proves the loop's
+    -- invariant from it.
+    have hwords := (Model.splitWhitespace (Model.deref content)).property
+    step with open_and_sort_loop_spec (Model.splitWhitespace (Model.deref content)).val
+      (alloc.vec.Vec.new U32) as ⟨ r, hr ⟩
+    -- The postconditions are the same, but their `match`es are compiled to
+    -- different functions: reduce both.
+    revert hr
+    cases (Model.splitWhitespace (Model.deref content)).val.mapM Model.parseU32 <;> simp
 
 end lean_proof_exampl
