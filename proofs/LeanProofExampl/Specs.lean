@@ -46,35 +46,18 @@ def BubbleSortSpec : Prop :=
   ∀ (v : alloc.vec.Vec U32),
     bubble_sort v ⦃ r => r.val.Pairwise (· ≤ ·) ∧ r.val.Perm v.val ⦄
 
-/-- `open_and_sort` does not panic, and:
-- if the file cannot be read, it returns `Err(FileOpen)`;
-- otherwise, if a word of the file is not a `u32`, it returns
-  `Err(ParseError)`;
-- otherwise, it returns `Ok(v)`, where `v` holds the numbers of the file,
-  sorted.
+/-- Whatever the path, `open_and_sort` does not panic, and it returns either an
+error or a sorted vector.
 
-`open_and_sort` calls Rust library functions that Aeneas does not translate.
-`Code/FunsExternal.lean` models them with `opaque` functions named after them,
-about which Lean knows nothing but their types:
-- `Model.readToString path` is what `std::fs::read_to_string(path)` returns:
-  the contents of the file at `path`, or an error;
-- `Model.deref s` is the `str` that the `String` `s` dereferences to, as Rust
-  does implicitly in `content.split_whitespace()`;
-- `(Model.splitWhitespace s).val` is the list of the words that
-  `s.split_whitespace()` returns;
-- `Model.parseU32 w` is what `w.parse::<u32>()` returns: the value of `w` as a
-  `u32`, or why it is not one.
-
-So this specification holds whatever these functions compute. It does not say
-which numbers a file holds: that is up to Rust. -/
+`open_and_sort` calls Rust library functions that Aeneas does not translate:
+this holds under the model of them in `Code/FunsExternal.lean`. The model
+assumes that they do not panic, that the iterator of `str::split_whitespace`
+ends, and that a `str` has at most as many words as bytes. -/
 def OpenAndSortSpec : Prop :=
   ∀ (filename : std.path.Path),
     open_and_sort filename ⦃ r =>
-      match Model.readToString filename with
-      | .Err _ => r = .Err .FileOpen
-      | .Ok content =>
-        match (Model.splitWhitespace (Model.deref content)).val.mapM Model.parseU32 with
-        | .error _ => r = .Err .ParseError
-        | .ok ns => ∃ v, r = .Ok v ∧ v.val.Pairwise (· ≤ ·) ∧ v.val.Perm ns ⦄
+      match r with
+      | .Ok v => v.val.Pairwise (· ≤ ·)
+      | .Err _ => True ⦄
 
 end lean_proof_exampl

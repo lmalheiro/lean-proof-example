@@ -33,11 +33,13 @@ Each `opaque` function below gives the result of the Rust function that it is
 named after, and the definition of that Rust function, further down, returns
 it. Its type is the type of that result in `FunsExternal_Template.lean`,
 without Aeneas's `Result`: the Rust function does not panic.
-`splitWhitespace` and `parseU32` say how their types differ.
+`splitWhitespace` says how its type differs.
 
-The specifications, in `Specs.lean`, use these functions too. Unlike an axiom,
-an `opaque` declaration needs a value of its type, which Lean checks: so these
-declarations cannot be contradictory. -/
+The specifications, in `Specs.lean`, do not mention these functions. The proofs
+need them only to know that the Rust functions do not panic, and that the loop
+over the words of the file ends. Unlike an axiom, an `opaque` declaration needs
+a value of its type, which Lean checks: so these declarations cannot be
+contradictory. -/
 
 namespace Model
 
@@ -63,10 +65,9 @@ opaque splitWhitespace (s : Str) : {ws : List Str // ws.length ≤ s.length} :=
   ⟨[], by simp⟩
 
 /-- What `w.parse::<u32>()` returns: the value of `w` as a `u32`, or why it is
-not one. It is an `Except`, Lean's equivalent of Rust's `Result`, so that the
-specifications can parse a list of words with `List.mapM`. -/
-opaque parseU32 (w : Str) : Except core.num.error.ParseIntError U32 :=
-  .ok default
+not one. -/
+opaque parseU32 (w : Str) : core.result.Result U32 core.num.error.ParseIntError :=
+  .Ok default
 
 end Model
 
@@ -94,9 +95,7 @@ def Shared0T.Insts.CoreConvertAsRef.as_ref
   "core::num::{core::str::traits::FromStr<u32, core::num::error::ParseIntError>}::from_str"]
 def U32.Insts.CoreStrTraitsFromStrParseIntError.from_str (s : Str) :
   Result (core.result.Result Std.U32 core.num.error.ParseIntError) :=
-  ok (match Model.parseU32 s with
-    | .ok n => .Ok n
-    | .error e => .Err e)
+  ok (Model.parseU32 s)
 
 /-- [core::str::iter::{impl core::iter::traits::iterator::Iterator<&'a str> for core::str::iter::SplitWhitespace<'a>}::next]:
     Source: '/rustc/library/core/src/str/iter.rs', lines 1313:4-1313:41

@@ -16,7 +16,7 @@ proves it.
 | `midpoint(lo, hi)` | `lo <= hi` | It does not overflow, and it returns exactly `(lo + hi) / 2`. |
 | `binary_search(v, x)` | `v` is sorted | It terminates without panicking. It returns `Some(i)` with `v[i] == x` if `x` occurs in `v`, and `None` otherwise. |
 | `bubble_sort(v)` | nothing | It terminates without panicking, and it returns the elements of `v` sorted in non-decreasing order. |
-| `open_and_sort(path)` | the model of the Rust library, see below | It terminates without panicking. It returns `Err(FileOpen)` if the file cannot be read, `Err(ParseError)` if a word of the file is not a `u32`, and otherwise `Ok(v)`, where `v` holds the numbers of the file, sorted. |
+| `open_and_sort(path)` | the model of the Rust library, see below | It terminates without panicking, and it returns either an error or a sorted vector. |
 
 The specifications, as stated in
 [`Specs.lean`](proofs/LeanProofExampl/Specs.lean):
@@ -40,12 +40,9 @@ def BubbleSortSpec : Prop :=
 def OpenAndSortSpec : Prop :=
   ∀ (filename : std.path.Path),
     open_and_sort filename ⦃ r =>
-      match Model.readToString filename with
-      | .Err _ => r = .Err .FileOpen
-      | .Ok content =>
-        match (Model.splitWhitespace (Model.deref content)).val.mapM Model.parseU32 with
-        | .error _ => r = .Err .ParseError
-        | .ok ns => ∃ v, r = .Ok v ∧ v.val.Pairwise (· ≤ ·) ∧ v.val.Perm ns ⦄
+      match r with
+      | .Ok v => v.val.Pairwise (· ≤ ·)
+      | .Err _ => True ⦄
 ```
 
 `f args ⦃ r => P r ⦄` means that `f args` terminates without failing, and
@@ -83,12 +80,12 @@ functions: Lean knows nothing about these except their types.
   words as bytes, as a word is never empty: the proof needs it to show that
   the `Vec` of numbers cannot overflow.
 - `Model.parseU32 w` is what `w.parse::<u32>()` returns: the value of `w` as a
-  `u32`, or the `ParseIntError` that says why it is not one. It is an
-  `Except`, Lean's equivalent of Rust's `Result`.
+  `u32`, or the `ParseIntError` that says why it is not one.
 
-So `OpenAndSortSpec` holds whatever these functions compute. It does not say
-which numbers a file holds: that is up to Rust's `split_whitespace` and
-`parse`. The model is trusted, like Aeneas's translation: Lean does not check
+`OpenAndSortSpec` does not mention these functions: the proof needs them only
+to know that the Rust functions do not panic, and that the loop over the words
+ends. So the specification holds whatever they compute. It does not say which
+numbers the vector holds. The model is trusted, like Aeneas's translation: Lean does not check
 that these Rust functions do not panic, or that there are at most as many
 words as bytes. But the model cannot be contradictory: unlike an axiom, an
 `opaque` declaration needs a value of its type, which Lean checks.

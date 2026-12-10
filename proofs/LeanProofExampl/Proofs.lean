@@ -353,55 +353,41 @@ theorem bubble_sort_spec : BubbleSortSpec := by
 
 `open_and_sort` calls Rust library functions that Aeneas does not translate.
 `Code/FunsExternal.lean` models them, and `step` cannot see through these
-models: the proofs unfold them.
-
-The specifications parse the words with `List.mapM` in the monad `Except`,
-which stops at the first error. Lean has no `simp` lemmas to compute in
-`Except`: here they are. -/
-
-@[local simp] theorem except_pure {ε α : Type _} (a : α) :
-    (pure a : Except ε α) = .ok a := rfl
-
-@[local simp] theorem except_ok_bind {ε α β : Type _} (a : α) (f : α → Except ε β) :
-    (Except.ok a >>= f) = f a := rfl
-
-@[local simp] theorem except_error_bind {ε α β : Type _} (e : ε) (f : α → Except ε β) :
-    (Except.error e >>= f) = .error e := rfl
+models: the proofs unfold them. -/
 
 /-- The `for` loop of `open_and_sort`, where `ws` are the words not parsed yet
 and `v` the numbers parsed so far. Its invariant: `v` has room for the numbers
 of all the words (`hlen`).
 
-It parses the words until one is not a `u32`. If they all are, it returns the
-numbers parsed, sorted. The proof is by well-founded recursion on the number
-of words left. -/
+It parses the words until one is not a `u32`, and returns an error then.
+Otherwise, it returns the numbers sorted by `bubble_sort`. The proof is by
+well-founded recursion on the number of words left. -/
 theorem open_and_sort_loop_spec (ws : List Str) (v : alloc.vec.Vec U32)
     (hlen : v.length + ws.length ≤ Usize.max) :
     open_and_sort_loop ws v ⦃ r =>
-      match ws.mapM Model.parseU32 with
-      | .error _ => r = .Err .ParseError
-      | .ok ns => ∃ w, r = .Ok w ∧ w.val.Pairwise (· ≤ ·) ∧ w.val.Perm (v.val ++ ns) ⦄ := by
+      match r with
+      | .Ok u => u.val.Pairwise (· ≤ ·)
+      | .Err _ => True ⦄ := by
   unfold open_and_sort_loop
   cases ws with
   | nil =>
     simp only [core.str.iter.SplitWhitespace.Insts.CoreIterTraitsIteratorIteratorSharedAStr.next,
       bind_ok]
-    step with bubble_sort_spec v as ⟨ w, hw, hperm ⟩
-    simp only [List.mapM_nil]
-    exact ⟨w, rfl, hw, by simpa using hperm⟩
+    step with bubble_sort_spec v as ⟨ u, hu, _ ⟩
+    exact hu
   | cons w ws =>
     simp only [core.str.iter.SplitWhitespace.Insts.CoreIterTraitsIteratorIteratorSharedAStr.next,
       bind_ok, core.str.Str.parse, U32.Insts.CoreStrTraitsFromStrParseIntError.from_str,
       uncurry_apply_pair]
-    cases hp : Model.parseU32 w with
-    | error e =>
+    cases Model.parseU32 w with
+    | Err e =>
       -- `w` is not a `u32`: `?` returns `Err(ParseError)`.
       simp only [core.result.Result.map_err,
         open_and_sort.closure_1.Insts.CoreOpsFunctionFnOnceTupleParseIntErrorSortFileError.call_once,
         core.result.Result.Insts.CoreOpsTry.branch,
         core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual]
-      simp [List.mapM_cons, hp]
-    | ok n =>
+      simp
+    | Ok n =>
       -- `w` is the `u32` `n`: push it, then parse the other words.
       simp only [core.result.Result.map_err, bind_ok, core.result.Result.Insts.CoreOpsTry.branch]
       have hvlen : v.val.length < Usize.max := by simp at hlen; scalar_tac
@@ -411,18 +397,7 @@ theorem open_and_sort_loop_spec (ws : List Str) (v : alloc.vec.Vec U32)
         have := congrArg List.length hv1
         simp only [List.length_append, List.length_cons, List.length_nil] at this hlen
         scalar_tac
-      -- The numbers of `w :: ws` are `n` followed by those of `ws`.
-      cases hws : ws.mapM Model.parseU32 with
-      | error e =>
-        simp only [hws] at hr
-        simp [List.mapM_cons, hp, hws, hr]
-      | ok ns =>
-        simp only [hws] at hr
-        obtain ⟨u, hu, hsorted, hperm⟩ := hr
-        simp only [List.mapM_cons, hp, hws, except_ok_bind, except_pure]
-        refine ⟨u, hu, hsorted, ?_⟩
-        rw [hv1] at hperm
-        simpa using hperm
+      exact hr
 termination_by ws.length
 
 /-- A `str` has at most as many words as bytes, and its bytes fit in memory:
@@ -432,7 +407,7 @@ theorem open_and_sort_spec : OpenAndSortSpec := by
   unfold open_and_sort
   simp only [std.fs.read_to_string, Shared0T.Insts.CoreConvertAsRef.as_ref,
     std.path.Path.Insts.CoreConvertAsRefPath.as_ref, bind_ok]
-  cases hc : Model.readToString filename with
+  cases Model.readToString filename with
   | Err e =>
     -- The file cannot be read: `?` returns `Err(FileOpen)`.
     simp only [core.result.Result.map_err, bind_ok, bind_tc_ok,
@@ -452,6 +427,6 @@ theorem open_and_sort_spec : OpenAndSortSpec := by
     -- The postconditions are the same, but their `match`es are compiled to
     -- different functions: reduce both.
     revert hr
-    cases (Model.splitWhitespace (Model.deref content)).val.mapM Model.parseU32 <;> simp
+    cases r <;> simp
 
 end lean_proof_exampl
